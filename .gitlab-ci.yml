@@ -1,0 +1,57 @@
+stages: # definindo as etapas do pipeline
+  - lint
+  - test
+  - security
+  - build
+  - deploy
+
+# definindo cache para pip para acelerar as instalações de dependências
+cache:
+  paths:
+    - .cache/pip
+
+variables: # definindo variáveis de ambiente para o pipeline
+  DOCKER_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+lint: # etapa de linting para verificar a qualidade do código
+  stage: lint
+  image: python:3.11-slim
+  script:
+    - pip install flake8
+    - flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+  # tratando erros de linting como falhas para garantir a qualidade do código
+
+test: # tratando falhas nos testes como falhas no pipeline para garantir a estabilidade do código
+  stage: test
+  image: python:3.11-slim
+  script:
+    - pip install -r requirements.txt
+    - pytest test_app.py
+  
+
+# etapa de segurança usando SAST para identificar vulnerabilidades no código
+sast:
+  stage: security
+  include:
+    - template: Security/SAST.gitlab-ci.yml
+
+build: # etapa de build para construir e enviar a imagem Docker para o registro do GitLab
+  stage: build
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - docker build -t $DOCKER_IMAGE .
+    - docker push $DOCKER_IMAGE
+
+deploy: # etapa de deploy para simular a implantação na AWS ECS, configurada para rodar apenas na branch main
+  stage: deploy
+  image: alpine:latest
+  script:
+    - echo "Simulating deployment to AWS ECS..."
+    - echo "aws ecs update-service --cluster devnology-cluster --service app-service --force-new-deployment"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
